@@ -1,8 +1,11 @@
 package com.example.cookbook.testing
 
+import com.example.cookbook.domain.model.MealPlan
+import com.example.cookbook.domain.model.MealType
 import com.example.cookbook.domain.model.Recipe
 import com.example.cookbook.domain.model.RecipeHistoryEntry
 import com.example.cookbook.domain.model.ShoppingItem
+import com.example.cookbook.domain.repository.MealPlanRepository
 import com.example.cookbook.domain.repository.RecipeRepository
 import com.example.cookbook.domain.repository.ShoppingListRepository
 import kotlinx.coroutines.flow.Flow
@@ -111,5 +114,45 @@ class FakeShoppingListRepository : ShoppingListRepository {
 
     override suspend fun clearAll() {
         itemsFlow.value = emptyList()
+    }
+}
+
+class FakeMealPlanRepository : MealPlanRepository {
+
+    private val plansFlow = MutableStateFlow<List<MealPlan>>(emptyList())
+
+    override fun observeMealPlansInRange(
+        startDate: String,
+        endDate: String
+    ): Flow<List<MealPlan>> =
+        plansFlow.map { list -> list.filter { it.date in startDate..endDate }.sortedBy { it.date } }
+
+    override suspend fun getMealPlansInRange(
+        startDate: String,
+        endDate: String
+    ): List<MealPlan> =
+        plansFlow.value.filter { it.date in startDate..endDate }.sortedBy { it.date }
+
+    override suspend fun assignMeal(
+        date: String,
+        mealType: MealType,
+        recipe: Recipe
+    ) {
+        val cleaned = plansFlow.value.filterNot { it.date == date && it.mealType == mealType }
+        plansFlow.value = cleaned + MealPlan(
+            id = UUID.randomUUID().toString(),
+            date = date,
+            mealType = mealType,
+            recipeId = recipe.id,
+            recipeTitle = recipe.title
+        )
+    }
+
+    override suspend fun removeMeal(mealPlanId: String) {
+        plansFlow.value = plansFlow.value.filterNot { it.id == mealPlanId }
+    }
+
+    override suspend fun clearWeek(startDate: String, endDate: String) {
+        plansFlow.value = plansFlow.value.filterNot { it.date in startDate..endDate }
     }
 }

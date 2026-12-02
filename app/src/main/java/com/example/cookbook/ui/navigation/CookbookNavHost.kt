@@ -78,7 +78,20 @@ fun CookbookNavHost(
         }
 
         composable(Screen.Planner.route) {
-            MealPlannerScreen()
+            MealPlannerScreen(
+                onRecipeClick = { recipeId ->
+                    navController.navigate(Screen.RecipeDetail.createRoute(recipeId))
+                },
+                onNavigateToShoppingList = {
+                    navController.navigate(Screen.ShoppingList.route) {
+                        popUpTo(Screen.Recipes.route) {
+                            saveState = true
+                        }
+                        launchSingleTop = true
+                        restoreState = true
+                    }
+                }
+            )
         }
 
         composable(Screen.ShoppingList.route) {

@@ -21,6 +21,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.AddShoppingCart
+import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Group
@@ -32,10 +33,12 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -59,9 +62,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.cookbook.data.local.SeedData
 import com.example.cookbook.data.mapper.toDomain
+import com.example.cookbook.domain.model.MealType
 import com.example.cookbook.domain.model.Recipe
+import com.example.cookbook.ui.screens.planner.polishShortName
 import com.example.cookbook.ui.theme.CookbookTheme
 import com.example.cookbook.util.formatAmount
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 
 @Composable
 fun RecipeDetailScreen(
@@ -90,6 +97,7 @@ fun RecipeDetailScreen(
         onAddToShoppingList = viewModel::addIngredientsToShoppingList,
         onDeleteConfirm = viewModel::deleteRecipe,
         onMessageShown = viewModel::clearSnackbar,
+        onAssignToMealPlan = viewModel::assignToMealPlan,
         modifier = modifier
     )
 }
@@ -104,9 +112,11 @@ fun RecipeDetailScreenContent(
     onAddToShoppingList: () -> Unit,
     onDeleteConfirm: () -> Unit,
     onMessageShown: () -> Unit,
+    onAssignToMealPlan: (dateIso: String, mealType: MealType) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     var showDeleteDialog by rememberSaveable { mutableStateOf(false) }
+    var showAssignMealDialog by rememberSaveable { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(uiState.snackbarMessage, uiState.errorMessage) {
@@ -211,6 +221,7 @@ fun RecipeDetailScreenContent(
                 RecipeDetailBody(
                     recipe = uiState.recipe,
                     onAddToShoppingList = onAddToShoppingList,
+                    onAddToMealPlanClick = { showAssignMealDialog = true },
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(innerPadding)
@@ -241,6 +252,17 @@ fun RecipeDetailScreenContent(
             }
         )
     }
+
+    if (showAssignMealDialog && uiState.recipe != null) {
+        AssignToMealPlanDialog(
+            recipeTitle = uiState.recipe.title,
+            onConfirm = { dateIso, mealType ->
+                showAssignMealDialog = false
+                onAssignToMealPlan(dateIso, mealType)
+            },
+            onDismiss = { showAssignMealDialog = false }
+        )
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -248,6 +270,7 @@ fun RecipeDetailScreenContent(
 private fun RecipeDetailBody(
     recipe: Recipe,
     onAddToShoppingList: () -> Unit,
+    onAddToMealPlanClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var checkedIngredients by rememberSaveable(recipe.id) { mutableStateOf(emptySet<Int>()) }
@@ -299,17 +322,32 @@ private fun RecipeDetailBody(
             MetaBadge(text = recipe.difficulty)
         }
 
-        Button(
-            onClick = onAddToShoppingList,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Icon(
-                imageVector = Icons.Outlined.AddShoppingCart,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp)
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text("Dodaj składniki do listy zakupów")
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                onClick = onAddToShoppingList,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.AddShoppingCart,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Dodaj składniki do listy zakupów")
+            }
+
+            OutlinedButton(
+                onClick = onAddToMealPlanClick,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.CalendarMonth,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Dodaj do planu posiłków")
+            }
         }
 
         Card(
@@ -403,6 +441,81 @@ private fun RecipeDetailBody(
 
         Spacer(modifier = Modifier.height(16.dp))
     }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AssignToMealPlanDialog(
+    recipeTitle: String,
+    onConfirm: (dateIso: String, mealType: MealType) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val upcomingDays = remember {
+        val today = LocalDate.now()
+        (0L..6L).map { today.plusDays(it) }
+    }
+    val dayFormatter = remember { DateTimeFormatter.ofPattern("dd.MM") }
+    var selectedDateIso by rememberSaveable { mutableStateOf(upcomingDays.first().toString()) }
+    var selectedMealType by rememberSaveable { mutableStateOf(MealType.LUNCH) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Dodaj do planu posiłków") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = recipeTitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = "Wybierz dzień",
+                    style = MaterialTheme.typography.titleSmall
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    upcomingDays.forEach { date ->
+                        val iso = date.toString()
+                        FilterChip(
+                            selected = selectedDateIso == iso,
+                            onClick = { selectedDateIso = iso },
+                            label = {
+                                Text("${date.dayOfWeek.polishShortName()} ${date.format(dayFormatter)}")
+                            }
+                        )
+                    }
+                }
+                Text(
+                    text = "Pora posiłku",
+                    style = MaterialTheme.typography.titleSmall
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    MealType.entries.forEach { type ->
+                        FilterChip(
+                            selected = selectedMealType == type,
+                            onClick = { selectedMealType = type },
+                            label = { Text(type.displayName) }
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onConfirm(selectedDateIso, selectedMealType) }) {
+                Text("Zapisz")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Anuluj")
+            }
+        }
+    )
 }
 
 @Composable
