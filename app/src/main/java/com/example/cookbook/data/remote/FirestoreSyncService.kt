@@ -14,10 +14,23 @@ import com.example.cookbook.domain.repository.AuthRepository
 import com.example.cookbook.domain.repository.SyncRepository
 import com.example.cookbook.domain.repository.SyncSummary
 import com.google.firebase.firestore.CollectionReference
+import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeoutOrNull
+
+interface RemoteSyncHandler {
+    suspend fun upsertRecipe(recipe: RecipeEntity)
+    suspend fun deleteRecipe(recipeId: String)
+    suspend fun upsertMealPlan(mealPlan: MealPlanEntity)
+    suspend fun deleteMealPlans(mealPlanIds: List<String>)
+    suspend fun upsertShoppingItems(items: List<ShoppingItemEntity>)
+    suspend fun deleteShoppingItems(itemIds: List<String>)
+    suspend fun clearAllShoppingItems()
+}
 
 class FirestoreSyncService(
     private val authRepository: AuthRepository,
@@ -25,8 +38,12 @@ class FirestoreSyncService(
     private val mealPlanDao: MealPlanDao,
     private val shoppingListDao: ShoppingListDao,
     private val preferences: PreferencesStorage,
-    private val firestore: FirebaseFirestore = FirebaseFirestore.getInstance()
-) : SyncRepository {
+    firestoreInstance: FirebaseFirestore? = null
+) : SyncRepository, RemoteSyncHandler {
+
+    private val firestore: FirebaseFirestore by lazy {
+        firestoreInstance ?: FirebaseFirestore.getInstance()
+    }
 
     override suspend fun syncAll(): Result<SyncSummary> {
         val user = authRepository.currentUser.value
@@ -52,6 +69,119 @@ class FirestoreSyncService(
             )
         } catch (e: Exception) {
             Result.failure(Exception(e.localizedMessage ?: "Błąd synchronizacji z chmurą", e))
+        }
+    }
+
+    override suspend fun upsertRecipe(recipe: RecipeEntity) {
+        val userDoc = currentUserDoc() ?: return
+        safeCloudCall {
+            userDoc.collection(COLLECTION_RECIPES)
+                .document(recipe.id)
+                .set(recipe.toFirestoreMap())
+                .await()
+            preferences.setLastSyncTimestamp(System.currentTimeMillis())
+        }
+    }
+
+    override suspend fun deleteRecipe(recipeId: String) {
+        val userDoc = currentUserDoc() ?: return
+        safeCloudCall {
+            val refs = mutableListOf(
+                userDoc.collection(COLLECTION_RECIPES).document(recipeId)
+            )
+            val relatedPlans = userDoc.collection(COLLECTION_MEAL_PLANS)
+                .whereEqualTo("recipeId", recipeId)
+                .get()
+                .await()
+                .documents
+            refs.addAll(relatedPlans.map { it.reference })
+            deleteReferences(refs)
+            preferences.setLastSyncTimestamp(System.currentTimeMillis())
+        }
+    }
+
+    override suspend fun upsertMealPlan(mealPlan: MealPlanEntity) {
+        val userDoc = currentUserDoc() ?: return
+        safeCloudCall {
+            userDoc.collection(COLLECTION_MEAL_PLANS)
+                .document(mealPlan.id)
+                .set(mealPlan.toFirestoreMap())
+                .await()
+            preferences.setLastSyncTimestamp(System.currentTimeMillis())
+        }
+    }
+
+    override suspend fun deleteMealPlans(mealPlanIds: List<String>) {
+        if (mealPlanIds.isEmpty()) return
+        val userDoc = currentUserDoc() ?: return
+        safeCloudCall {
+            val collection = userDoc.collection(COLLECTION_MEAL_PLANS)
+            deleteReferences(mealPlanIds.map { collection.document(it) })
+            preferences.setLastSyncTimestamp(System.currentTimeMillis())
+        }
+    }
+
+    override suspend fun upsertShoppingItems(items: List<ShoppingItemEntity>) {
+        if (items.isEmpty()) return
+        val userDoc = currentUserDoc() ?: return
+        safeCloudCall {
+            val collection = userDoc.collection(COLLECTION_SHOPPING_ITEMS)
+            items.chunked(BATCH_LIMIT).forEach { chunk ->
+                val batch = firestore.batch()
+                chunk.forEach { item ->
+                    batch.set(collection.document(item.id), item.toFirestoreMap())
+                }
+                batch.commit().await()
+            }
+            preferences.setLastSyncTimestamp(System.currentTimeMillis())
+        }
+    }
+
+    override suspend fun deleteShoppingItems(itemIds: List<String>) {
+        if (itemIds.isEmpty()) return
+        val userDoc = currentUserDoc() ?: return
+        safeCloudCall {
+            val collection = userDoc.collection(COLLECTION_SHOPPING_ITEMS)
+            deleteReferences(itemIds.map { collection.document(it) })
+            preferences.setLastSyncTimestamp(System.currentTimeMillis())
+        }
+    }
+
+    override suspend fun clearAllShoppingItems() {
+        val userDoc = currentUserDoc() ?: return
+        safeCloudCall {
+            val docs = userDoc.collection(COLLECTION_SHOPPING_ITEMS)
+                .get()
+                .await()
+                .documents
+            deleteReferences(docs.map { it.reference })
+            preferences.setLastSyncTimestamp(System.currentTimeMillis())
+        }
+    }
+
+    private fun currentUserDoc(): DocumentReference? {
+        val uid = authRepository.currentUser.value?.uid ?: return null
+        return firestore.collection(COLLECTION_USERS).document(uid)
+    }
+
+    private suspend fun deleteReferences(refs: List<DocumentReference>) {
+        if (refs.isEmpty()) return
+        refs.chunked(BATCH_LIMIT).forEach { chunk ->
+            val batch = firestore.batch()
+            chunk.forEach { batch.delete(it) }
+            batch.commit().await()
+        }
+    }
+
+    private suspend fun safeCloudCall(block: suspend () -> Unit) {
+        try {
+            withTimeoutOrNull(REMOTE_CALL_TIMEOUT_MS) {
+                block()
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Offline-first: lokalna zmiana w Room została już zapisana
         }
     }
 
@@ -251,5 +381,7 @@ class FirestoreSyncService(
         const val COLLECTION_SHOPPING_ITEMS = "shopping_items"
         const val MIN_DATE = "1970-01-01"
         const val MAX_DATE = "2100-12-31"
+        const val BATCH_LIMIT = 400
+        const val REMOTE_CALL_TIMEOUT_MS = 2_500L
     }
 }

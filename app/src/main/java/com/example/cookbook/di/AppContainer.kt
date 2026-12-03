@@ -25,10 +25,28 @@ class AppContainer(context: Context) {
         UserPreferences(context.applicationContext)
     }
 
+    val authRepository: AuthRepository by lazy {
+        FirebaseAuthRepository()
+    }
+
+    private val firestoreSyncService: FirestoreSyncService by lazy {
+        FirestoreSyncService(
+            authRepository = authRepository,
+            recipeDao = database.recipeDao(),
+            mealPlanDao = database.mealPlanDao(),
+            shoppingListDao = database.shoppingListDao(),
+            preferences = userPreferences
+        )
+    }
+
+    val syncRepository: SyncRepository
+        get() = firestoreSyncService
+
     val recipeRepositoryImpl: RecipeRepositoryImpl by lazy {
         RecipeRepositoryImpl(
             recipeDao = database.recipeDao(),
-            historyDao = database.recipeHistoryDao()
+            historyDao = database.recipeHistoryDao(),
+            remoteSyncHandler = firestoreSyncService
         )
     }
 
@@ -36,24 +54,16 @@ class AppContainer(context: Context) {
         get() = recipeRepositoryImpl
 
     val mealPlanRepository: MealPlanRepository by lazy {
-        MealPlanRepositoryImpl(database.mealPlanDao())
+        MealPlanRepositoryImpl(
+            mealPlanDao = database.mealPlanDao(),
+            remoteSyncHandler = firestoreSyncService
+        )
     }
 
     val shoppingListRepository: ShoppingListRepository by lazy {
-        ShoppingListRepositoryImpl(database.shoppingListDao())
-    }
-
-    val authRepository: AuthRepository by lazy {
-        FirebaseAuthRepository()
-    }
-
-    val syncRepository: SyncRepository by lazy {
-        FirestoreSyncService(
-            authRepository = authRepository,
-            recipeDao = database.recipeDao(),
-            mealPlanDao = database.mealPlanDao(),
+        ShoppingListRepositoryImpl(
             shoppingListDao = database.shoppingListDao(),
-            preferences = userPreferences
+            remoteSyncHandler = firestoreSyncService
         )
     }
 }

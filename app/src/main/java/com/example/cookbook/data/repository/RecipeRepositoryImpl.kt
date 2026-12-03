@@ -6,6 +6,7 @@ import com.example.cookbook.data.local.dao.RecipeHistoryDao
 import com.example.cookbook.data.local.entity.RecipeHistoryEntity
 import com.example.cookbook.data.mapper.toDomain
 import com.example.cookbook.data.mapper.toEntity
+import com.example.cookbook.data.remote.RemoteSyncHandler
 import com.example.cookbook.domain.model.Recipe
 import com.example.cookbook.domain.model.RecipeHistoryEntry
 import com.example.cookbook.domain.repository.RecipeRepository
@@ -15,7 +16,8 @@ import java.util.UUID
 
 class RecipeRepositoryImpl(
     private val recipeDao: RecipeDao,
-    private val historyDao: RecipeHistoryDao
+    private val historyDao: RecipeHistoryDao,
+    private val remoteSyncHandler: RemoteSyncHandler? = null
 ) : RecipeRepository {
 
     suspend fun ensureSeeded() {
@@ -37,16 +39,23 @@ class RecipeRepositoryImpl(
         recipeDao.getById(id)?.toDomain()
 
     override suspend fun upsertRecipe(recipe: Recipe) {
-        val updated = recipe.copy(updatedAt = System.currentTimeMillis())
-        recipeDao.upsert(updated.toEntity())
+        val entity = recipe.copy(updatedAt = System.currentTimeMillis()).toEntity()
+        recipeDao.upsert(entity)
+        remoteSyncHandler?.upsertRecipe(entity)
     }
 
     override suspend fun deleteRecipe(id: String) {
         recipeDao.deleteById(id)
+        remoteSyncHandler?.deleteRecipe(id)
     }
 
     override suspend fun setFavorite(id: String, isFavorite: Boolean) {
         recipeDao.updateFavorite(id = id, isFavorite = isFavorite, updatedAt = System.currentTimeMillis())
+        if (remoteSyncHandler != null) {
+            recipeDao.getById(id)?.let { updated ->
+                remoteSyncHandler.upsertRecipe(updated)
+            }
+        }
     }
 
     override fun observeHistory(): Flow<List<RecipeHistoryEntry>> =
