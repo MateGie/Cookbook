@@ -23,6 +23,9 @@ import androidx.compose.material.icons.outlined.RestaurantMenu
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -32,6 +35,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -47,14 +51,49 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.cookbook.ui.theme.CookbookTheme
+
+@Composable
+fun LoginRoute(
+    onLoginSuccess: () -> Unit,
+    onNavigateToRegister: () -> Unit,
+    onContinueAsGuest: () -> Unit,
+    modifier: Modifier = Modifier,
+    viewModel: AuthViewModel = viewModel(factory = AuthViewModel.Factory)
+) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+
+    LaunchedEffect(uiState.authSucceeded) {
+        if (uiState.authSucceeded) {
+            viewModel.consumeAuthSuccess()
+            onLoginSuccess()
+        }
+    }
+
+    LoginScreen(
+        onLoginSuccess = onLoginSuccess,
+        onNavigateToRegister = onNavigateToRegister,
+        onContinueAsGuest = onContinueAsGuest,
+        isLoading = uiState.isLoading,
+        authError = uiState.errorMessage,
+        onClearAuthError = viewModel::clearError,
+        onSubmitLogin = viewModel::signIn,
+        modifier = modifier
+    )
+}
 
 @Composable
 fun LoginScreen(
     onLoginSuccess: () -> Unit,
     onNavigateToRegister: () -> Unit,
     onContinueAsGuest: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isLoading: Boolean = false,
+    authError: String? = null,
+    onClearAuthError: () -> Unit = {},
+    onSubmitLogin: ((email: String, password: String) -> Unit)? = null
 ) {
     var email by rememberSaveable { mutableStateOf("") }
     var password by rememberSaveable { mutableStateOf("") }
@@ -78,7 +117,11 @@ fun LoginScreen(
             else -> null
         }
         if (emailError == null && passwordError == null) {
-            onLoginSuccess()
+            if (onSubmitLogin != null) {
+                onSubmitLogin(trimmedEmail, password)
+            } else {
+                onLoginSuccess()
+            }
         }
     }
 
@@ -131,11 +174,29 @@ fun LoginScreen(
 
                 Spacer(modifier = Modifier.height(28.dp))
 
+                if (authError != null) {
+                    Card(
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.errorContainer
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = authError,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.padding(12.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(16.dp))
+                }
+
                 OutlinedTextField(
                     value = email,
                     onValueChange = {
                         email = it
                         emailError = null
+                        if (authError != null) onClearAuthError()
                     },
                     label = { Text("Adres e-mail") },
                     leadingIcon = {
@@ -144,6 +205,7 @@ fun LoginScreen(
                             contentDescription = null
                         )
                     },
+                    enabled = !isLoading,
                     isError = emailError != null,
                     supportingText = emailError?.let { error -> { Text(error) } },
                     singleLine = true,
@@ -164,6 +226,7 @@ fun LoginScreen(
                     onValueChange = {
                         password = it
                         passwordError = null
+                        if (authError != null) onClearAuthError()
                     },
                     label = { Text("Hasło") },
                     leadingIcon = {
@@ -189,6 +252,7 @@ fun LoginScreen(
                     } else {
                         PasswordVisualTransformation()
                     },
+                    enabled = !isLoading,
                     isError = passwordError != null,
                     supportingText = passwordError?.let { error -> { Text(error) } },
                     singleLine = true,
@@ -209,17 +273,27 @@ fun LoginScreen(
 
                 Button(
                     onClick = { validateAndLogin() },
+                    enabled = !isLoading,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(50.dp)
                 ) {
-                    Text("Zaloguj się")
+                    if (isLoading) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(22.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.onPrimary
+                        )
+                    } else {
+                        Text("Zaloguj się")
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(12.dp))
 
                 OutlinedButton(
                     onClick = onContinueAsGuest,
+                    enabled = !isLoading,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(50.dp)
@@ -238,7 +312,10 @@ fun LoginScreen(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    TextButton(onClick = onNavigateToRegister) {
+                    TextButton(
+                        onClick = onNavigateToRegister,
+                        enabled = !isLoading
+                    ) {
                         Text("Zarejestruj się")
                     }
                 }

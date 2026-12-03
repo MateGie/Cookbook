@@ -7,8 +7,8 @@ import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
-import com.example.cookbook.ui.screens.auth.LoginScreen
-import com.example.cookbook.ui.screens.auth.RegisterScreen
+import com.example.cookbook.ui.screens.auth.LoginRoute
+import com.example.cookbook.ui.screens.auth.RegisterRoute
 import com.example.cookbook.ui.screens.planner.MealPlannerScreen
 import com.example.cookbook.ui.screens.profile.ProfileScreen
 import com.example.cookbook.ui.screens.recipedetail.RecipeDetailScreen
@@ -19,20 +19,17 @@ import com.example.cookbook.ui.screens.shopping.ShoppingListScreen
 @Composable
 fun CookbookNavHost(
     navController: NavHostController,
-    isLoggedIn: Boolean,
-    onLoginSuccess: () -> Unit,
-    onLogout: () -> Unit,
+    startDestination: String,
     modifier: Modifier = Modifier
 ) {
     NavHost(
         navController = navController,
-        startDestination = Screen.Login.route,
+        startDestination = startDestination,
         modifier = modifier
     ) {
         composable(Screen.Login.route) {
-            LoginScreen(
+            LoginRoute(
                 onLoginSuccess = {
-                    onLoginSuccess()
                     navController.navigate(Screen.Recipes.route) {
                         popUpTo(0) { inclusive = true }
                     }
@@ -53,9 +50,8 @@ fun CookbookNavHost(
         }
 
         composable(Screen.Register.route) {
-            RegisterScreen(
+            RegisterRoute(
                 onRegisterSuccess = {
-                    onLoginSuccess()
                     navController.navigate(Screen.Recipes.route) {
                         popUpTo(0) { inclusive = true }
                     }
@@ -100,15 +96,16 @@ fun CookbookNavHost(
 
         composable(Screen.Profile.route) {
             ProfileScreen(
-                isLoggedIn = isLoggedIn,
                 onNavigateToLogin = {
                     navController.navigate(Screen.Login.route)
                 },
                 onNavigateToRegister = {
                     navController.navigate(Screen.Register.route)
                 },
-                onLogoutClick = {
-                    onLogout()
+                onRecipeClick = { recipeId ->
+                    navController.navigate(Screen.RecipeDetail.createRoute(recipeId))
+                },
+                onLoggedOut = {
                     navController.navigate(Screen.Login.route) {
                         popUpTo(0) { inclusive = true }
                     }
