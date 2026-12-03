@@ -283,3 +283,28 @@ Uruchomione na emulatorze `Pixel` z systemem Android 17 (API 37).
 | `ProfileScreenTest` | Tryb gościa, synchronizacja po zalogowaniu, wybór motywu, historia | Zaliczony |
 
 Wszystkie testy jednostkowe i instrumentalne zakończyły się wynikiem `BUILD SUCCESSFUL`.
+
+---
+
+## 11. Zrzuty ekranu
+
+<p>
+  <img src="docs/screenshots/01_login.png" width="260" alt="Ekran logowania" />
+  <img src="docs/screenshots/02_recipes.png" width="260" alt="Lista przepisów" />
+</p>
+
+*Rys. 1. Ekran logowania (`LoginScreen`) oraz lista przepisów z wyszukiwarką i filtrami (`RecipesScreen`).*
+
+<p>
+  <img src="docs/screenshots/03_detail.png" width="260" alt="Szczegóły przepisu" />
+  <img src="docs/screenshots/04_planner.png" width="260" alt="Planer posiłków" />
+</p>
+
+*Rys. 2. Szczegóły przepisu (`RecipeDetailScreen`) oraz tygodniowy planer posiłków (`MealPlannerScreen`).*
+
+<p>
+  <img src="docs/screenshots/05_shopping.png" width="260" alt="Lista zakupów" />
+  <img src="docs/screenshots/06_profile.png" width="260" alt="Profil i historia" />
+</p>
+
+*Rys. 3. Lista zakupów z paskiem postępu (`ShoppingListScreen`) oraz profil z synchronizacją Firebase, motywem i historią (`ProfileScreen`).*
