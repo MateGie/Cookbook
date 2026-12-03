@@ -189,6 +189,7 @@ class FirestoreSyncService(
         val localRecipes = recipeDao.observeAll().first().associateBy { it.id }
         val remoteSnapshots = collection.get().await().documents
         val remoteRecipes = remoteSnapshots.mapNotNull { it.toRecipeEntity() }.associateBy { it.id }
+        val hasRemoteHistory = remoteRecipes.isNotEmpty()
 
         val allIds = localRecipes.keys + remoteRecipes.keys
         val batch = firestore.batch()
@@ -198,6 +199,9 @@ class FirestoreSyncService(
             val local = localRecipes[id]
             val remote = remoteRecipes[id]
             when {
+                local != null && remote == null && hasRemoteHistory && isUntouchedSeed(local) -> {
+                    recipeDao.deleteById(id)
+                }
                 local != null && (remote == null || local.updatedAt > remote.updatedAt) -> {
                     batch.set(collection.document(id), local.toFirestoreMap())
                     hasBatchWrites = true
@@ -211,8 +215,11 @@ class FirestoreSyncService(
         if (hasBatchWrites) {
             batch.commit().await()
         }
-        return allIds.size
+        return recipeDao.count()
     }
+
+    private fun isUntouchedSeed(recipe: RecipeEntity): Boolean =
+        !recipe.isUserCreated && recipe.updatedAt <= SEED_MAX_UPDATED_AT
 
     private suspend fun syncMealPlans(collection: CollectionReference): Int {
         val localPlans = mealPlanDao.getInRange(MIN_DATE, MAX_DATE).associateBy { it.id }
@@ -383,5 +390,6 @@ class FirestoreSyncService(
         const val MAX_DATE = "2100-12-31"
         const val BATCH_LIMIT = 400
         const val REMOTE_CALL_TIMEOUT_MS = 2_500L
+        const val SEED_MAX_UPDATED_AT = 1_700_000_001_000L
     }
 }

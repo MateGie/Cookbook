@@ -3,6 +3,7 @@ package com.example.cookbook.di
 import android.content.Context
 import com.example.cookbook.data.local.CookbookDatabase
 import com.example.cookbook.data.local.PreferencesStorage
+import com.example.cookbook.data.local.SeedData
 import com.example.cookbook.data.local.UserPreferences
 import com.example.cookbook.data.remote.FirebaseAuthRepository
 import com.example.cookbook.data.remote.FirestoreSyncService
@@ -14,6 +15,8 @@ import com.example.cookbook.domain.repository.MealPlanRepository
 import com.example.cookbook.domain.repository.RecipeRepository
 import com.example.cookbook.domain.repository.ShoppingListRepository
 import com.example.cookbook.domain.repository.SyncRepository
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 class AppContainer(context: Context) {
 
@@ -65,5 +68,12 @@ class AppContainer(context: Context) {
             shoppingListDao = database.shoppingListDao(),
             remoteSyncHandler = firestoreSyncService
         )
+    }
+
+    suspend fun resetLocalDataForSignOut() {
+        withContext(Dispatchers.IO) {
+            database.clearAllTables()
+            database.recipeDao().insertAllIgnore(SeedData.initialRecipes())
+        }
     }
 }

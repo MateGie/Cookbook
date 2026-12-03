@@ -13,6 +13,7 @@ import com.example.cookbook.domain.repository.AuthRepository
 import com.example.cookbook.domain.repository.RecipeRepository
 import com.example.cookbook.domain.repository.SyncRepository
 import com.example.cookbook.ui.common.cookbookContainer
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -21,6 +22,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 data class ProfileUiState(
     val user: AuthUser? = null,
@@ -48,7 +50,8 @@ class ProfileViewModel(
     private val authRepository: AuthRepository,
     private val recipeRepository: RecipeRepository,
     private val syncRepository: SyncRepository,
-    private val preferences: PreferencesStorage
+    private val preferences: PreferencesStorage,
+    private val resetLocalData: (suspend () -> Unit)? = null
 ) : ViewModel() {
 
     private val transientState = MutableStateFlow(ProfileTransientState())
@@ -139,9 +142,23 @@ class ProfileViewModel(
         }
     }
 
-    fun signOut() {
+    fun signOut(onComplete: () -> Unit = {}) {
+        if (transientState.value.isSyncing) return
         authRepository.signOut()
         preferences.setLastSyncTimestamp(null)
+        val reset = resetLocalData
+        if (reset == null) {
+            onComplete()
+            return
+        }
+        viewModelScope.launch {
+            transientState.update { it.copy(isSyncing = true, errorMessage = null) }
+            withContext(NonCancellable) {
+                runCatching { reset() }
+            }
+            transientState.update { it.copy(isSyncing = false) }
+            onComplete()
+        }
     }
 
     fun clearMessage() {
@@ -156,7 +173,8 @@ class ProfileViewModel(
                     authRepository = container.authRepository,
                     recipeRepository = container.recipeRepository,
                     syncRepository = container.syncRepository,
-                    preferences = container.userPreferences
+                    preferences = container.userPreferences,
+                    resetLocalData = container::resetLocalDataForSignOut
                 )
             }
         }
