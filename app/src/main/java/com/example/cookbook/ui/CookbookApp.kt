@@ -6,12 +6,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.example.cookbook.CookbookApplication
 import com.example.cookbook.ui.navigation.BottomNavItem
 import com.example.cookbook.ui.navigation.CookbookBottomBar
 import com.example.cookbook.ui.navigation.CookbookNavHost
@@ -23,7 +23,15 @@ fun CookbookApp() {
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
 
-    var isLoggedIn by rememberSaveable { mutableStateOf(false) }
+    val context = LocalContext.current
+    val startDestination = remember(context) {
+        val app = context.applicationContext as CookbookApplication
+        if (app.appContainer.authRepository.currentUser.value != null) {
+            Screen.Recipes.route
+        } else {
+            Screen.Login.route
+        }
+    }
 
     val bottomNavRoutes = BottomNavItem.entries.map { it.screen.route }
     val showBottomBar = currentRoute in bottomNavRoutes
@@ -50,9 +58,7 @@ fun CookbookApp() {
     ) { innerPadding ->
         CookbookNavHost(
             navController = navController,
-            isLoggedIn = isLoggedIn,
-            onLoginSuccess = { isLoggedIn = true },
-            onLogout = { isLoggedIn = false },
+            startDestination = startDestination,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)

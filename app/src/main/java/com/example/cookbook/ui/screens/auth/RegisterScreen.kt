@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
@@ -22,6 +23,9 @@ import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -32,6 +36,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -47,14 +52,47 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.cookbook.ui.theme.CookbookTheme
+
+@Composable
+fun RegisterRoute(
+    onRegisterSuccess: () -> Unit,
+    onNavigateBack: () -> Unit,
+    modifier: Modifier = Modifier,
+    viewModel: AuthViewModel = viewModel(factory = AuthViewModel.Factory)
+) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+
+    LaunchedEffect(uiState.authSucceeded) {
+        if (uiState.authSucceeded) {
+            viewModel.consumeAuthSuccess()
+            onRegisterSuccess()
+        }
+    }
+
+    RegisterScreen(
+        onRegisterSuccess = onRegisterSuccess,
+        onNavigateBack = onNavigateBack,
+        isLoading = uiState.isLoading,
+        authError = uiState.errorMessage,
+        onClearAuthError = viewModel::clearError,
+        onSubmitRegister = viewModel::register,
+        modifier = modifier
+    )
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RegisterScreen(
     onRegisterSuccess: () -> Unit,
     onNavigateBack: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isLoading: Boolean = false,
+    authError: String? = null,
+    onClearAuthError: () -> Unit = {},
+    onSubmitRegister: ((displayName: String, email: String, password: String) -> Unit)? = null
 ) {
     var displayName by rememberSaveable { mutableStateOf("") }
     var email by rememberSaveable { mutableStateOf("") }
@@ -97,7 +135,11 @@ fun RegisterScreen(
         }
 
         if (nameError == null && emailError == null && passwordError == null && confirmPasswordError == null) {
-            onRegisterSuccess()
+            if (onSubmitRegister != null) {
+                onSubmitRegister(trimmedName, trimmedEmail, password)
+            } else {
+                onRegisterSuccess()
+            }
         }
     }
 
@@ -107,7 +149,7 @@ fun RegisterScreen(
             TopAppBar(
                 title = { Text("Utwórz konto") },
                 navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
+                    IconButton(onClick = onNavigateBack, enabled = !isLoading) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = "Wróć do logowania"
@@ -143,16 +185,35 @@ fun RegisterScreen(
 
                 Spacer(modifier = Modifier.height(24.dp))
 
+                if (authError != null) {
+                    Card(
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.errorContainer
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = authError,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.padding(12.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(16.dp))
+                }
+
                 OutlinedTextField(
                     value = displayName,
                     onValueChange = {
                         displayName = it
                         nameError = null
+                        if (authError != null) onClearAuthError()
                     },
                     label = { Text("Imię lub nazwa użytkownika") },
                     leadingIcon = {
                         Icon(imageVector = Icons.Outlined.Person, contentDescription = null)
                     },
+                    enabled = !isLoading,
                     isError = nameError != null,
                     supportingText = nameError?.let { error -> { Text(error) } },
                     singleLine = true,
@@ -173,11 +234,13 @@ fun RegisterScreen(
                     onValueChange = {
                         email = it
                         emailError = null
+                        if (authError != null) onClearAuthError()
                     },
                     label = { Text("Adres e-mail") },
                     leadingIcon = {
                         Icon(imageVector = Icons.Outlined.Email, contentDescription = null)
                     },
+                    enabled = !isLoading,
                     isError = emailError != null,
                     supportingText = emailError?.let { error -> { Text(error) } },
                     singleLine = true,
@@ -198,6 +261,7 @@ fun RegisterScreen(
                     onValueChange = {
                         password = it
                         passwordError = null
+                        if (authError != null) onClearAuthError()
                     },
                     label = { Text("Hasło") },
                     leadingIcon = {
@@ -220,6 +284,7 @@ fun RegisterScreen(
                     } else {
                         PasswordVisualTransformation()
                     },
+                    enabled = !isLoading,
                     isError = passwordError != null,
                     supportingText = passwordError?.let { error -> { Text(error) } }
                         ?: { Text("Min. 6 znaków, w tym co najmniej 1 cyfra") },
@@ -263,6 +328,7 @@ fun RegisterScreen(
                     } else {
                         PasswordVisualTransformation()
                     },
+                    enabled = !isLoading,
                     isError = confirmPasswordError != null,
                     supportingText = confirmPasswordError?.let { error -> { Text(error) } },
                     singleLine = true,
@@ -283,11 +349,20 @@ fun RegisterScreen(
 
                 Button(
                     onClick = { validateAndRegister() },
+                    enabled = !isLoading,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(50.dp)
                 ) {
-                    Text("Zarejestruj się")
+                    if (isLoading) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(22.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.onPrimary
+                        )
+                    } else {
+                        Text("Zarejestruj się")
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(16.dp))
@@ -302,7 +377,7 @@ fun RegisterScreen(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    TextButton(onClick = onNavigateBack) {
+                    TextButton(onClick = onNavigateBack, enabled = !isLoading) {
                         Text("Zaloguj się")
                     }
                 }

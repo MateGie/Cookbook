@@ -2,12 +2,18 @@ package com.example.cookbook.di
 
 import android.content.Context
 import com.example.cookbook.data.local.CookbookDatabase
+import com.example.cookbook.data.local.PreferencesStorage
+import com.example.cookbook.data.local.UserPreferences
+import com.example.cookbook.data.remote.FirebaseAuthRepository
+import com.example.cookbook.data.remote.FirestoreSyncService
 import com.example.cookbook.data.repository.MealPlanRepositoryImpl
 import com.example.cookbook.data.repository.RecipeRepositoryImpl
 import com.example.cookbook.data.repository.ShoppingListRepositoryImpl
+import com.example.cookbook.domain.repository.AuthRepository
 import com.example.cookbook.domain.repository.MealPlanRepository
 import com.example.cookbook.domain.repository.RecipeRepository
 import com.example.cookbook.domain.repository.ShoppingListRepository
+import com.example.cookbook.domain.repository.SyncRepository
 
 class AppContainer(context: Context) {
 
@@ -15,10 +21,32 @@ class AppContainer(context: Context) {
         CookbookDatabase.getInstance(context)
     }
 
+    val userPreferences: PreferencesStorage by lazy {
+        UserPreferences(context.applicationContext)
+    }
+
+    val authRepository: AuthRepository by lazy {
+        FirebaseAuthRepository()
+    }
+
+    private val firestoreSyncService: FirestoreSyncService by lazy {
+        FirestoreSyncService(
+            authRepository = authRepository,
+            recipeDao = database.recipeDao(),
+            mealPlanDao = database.mealPlanDao(),
+            shoppingListDao = database.shoppingListDao(),
+            preferences = userPreferences
+        )
+    }
+
+    val syncRepository: SyncRepository
+        get() = firestoreSyncService
+
     val recipeRepositoryImpl: RecipeRepositoryImpl by lazy {
         RecipeRepositoryImpl(
             recipeDao = database.recipeDao(),
-            historyDao = database.recipeHistoryDao()
+            historyDao = database.recipeHistoryDao(),
+            remoteSyncHandler = firestoreSyncService
         )
     }
 
@@ -26,10 +54,16 @@ class AppContainer(context: Context) {
         get() = recipeRepositoryImpl
 
     val mealPlanRepository: MealPlanRepository by lazy {
-        MealPlanRepositoryImpl(database.mealPlanDao())
+        MealPlanRepositoryImpl(
+            mealPlanDao = database.mealPlanDao(),
+            remoteSyncHandler = firestoreSyncService
+        )
     }
 
     val shoppingListRepository: ShoppingListRepository by lazy {
-        ShoppingListRepositoryImpl(database.shoppingListDao())
+        ShoppingListRepositoryImpl(
+            shoppingListDao = database.shoppingListDao(),
+            remoteSyncHandler = firestoreSyncService
+        )
     }
 }

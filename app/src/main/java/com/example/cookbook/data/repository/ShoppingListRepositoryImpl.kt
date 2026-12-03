@@ -3,15 +3,18 @@ package com.example.cookbook.data.repository
 import com.example.cookbook.data.local.dao.ShoppingListDao
 import com.example.cookbook.data.local.entity.ShoppingItemEntity
 import com.example.cookbook.data.mapper.toDomain
+import com.example.cookbook.data.remote.RemoteSyncHandler
 import com.example.cookbook.domain.model.Recipe
 import com.example.cookbook.domain.model.ShoppingItem
 import com.example.cookbook.domain.repository.ShoppingListRepository
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import java.util.UUID
 
 class ShoppingListRepositoryImpl(
-    private val shoppingListDao: ShoppingListDao
+    private val shoppingListDao: ShoppingListDao,
+    private val remoteSyncHandler: RemoteSyncHandler? = null
 ) : ShoppingListRepository {
 
     override fun observeShoppingItems(): Flow<List<ShoppingItem>> =
@@ -51,6 +54,7 @@ class ShoppingListRepositoryImpl(
             )
         }
         shoppingListDao.upsert(entity)
+        remoteSyncHandler?.upsertShoppingItems(listOf(entity))
     }
 
     override suspend fun addIngredientsFromRecipes(recipes: List<Recipe>) {
@@ -59,6 +63,7 @@ class ShoppingListRepositoryImpl(
         val currentMap = shoppingListDao.getUnpurchased()
             .associateBy { key(it.name, it.unit) }
             .toMutableMap()
+        val touchedKeys = mutableSetOf<String>()
 
         for (recipe in recipes) {
             for (ingredient in recipe.ingredients) {
@@ -84,11 +89,16 @@ class ShoppingListRepositoryImpl(
                         updatedAt = now
                     )
                 }
+                touchedKeys.add(itemKey)
             }
         }
 
         if (currentMap.isNotEmpty()) {
             shoppingListDao.upsertAll(currentMap.values.toList())
+        }
+        if (remoteSyncHandler != null && touchedKeys.isNotEmpty()) {
+            val changedItems = touchedKeys.mapNotNull { currentMap[it] }
+            remoteSyncHandler.upsertShoppingItems(changedItems)
         }
     }
 
@@ -98,18 +108,36 @@ class ShoppingListRepositoryImpl(
             isPurchased = isPurchased,
             updatedAt = System.currentTimeMillis()
         )
+        if (remoteSyncHandler != null) {
+            val updated = shoppingListDao.observeAll().first().firstOrNull { it.id == id }
+            if (updated != null) {
+                remoteSyncHandler.upsertShoppingItems(listOf(updated))
+            }
+        }
     }
 
     override suspend fun deleteItem(id: String) {
         shoppingListDao.deleteById(id)
+        remoteSyncHandler?.deleteShoppingItems(listOf(id))
     }
 
     override suspend fun clearPurchased() {
+        val purchasedIds = if (remoteSyncHandler != null) {
+            shoppingListDao.observeAll().first()
+                .filter { it.isPurchased }
+                .map { it.id }
+        } else {
+            emptyList()
+        }
         shoppingListDao.deletePurchased()
+        if (purchasedIds.isNotEmpty()) {
+            remoteSyncHandler?.deleteShoppingItems(purchasedIds)
+        }
     }
 
     override suspend fun clearAll() {
         shoppingListDao.deleteAll()
+        remoteSyncHandler?.clearAllShoppingItems()
     }
 
     private fun key(name: String, unit: String): String =

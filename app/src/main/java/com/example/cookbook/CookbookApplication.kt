@@ -19,6 +19,9 @@ class CookbookApplication : Application() {
         appContainer = AppContainer(this)
         applicationScope.launch {
             appContainer.recipeRepositoryImpl.ensureSeeded()
+            if (appContainer.authRepository.currentUser.value != null) {
+                runCatching { appContainer.syncRepository.syncAll() }
+            }
         }
     }
 }

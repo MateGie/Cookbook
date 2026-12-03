@@ -5,7 +5,9 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.cookbook.domain.model.MealType
 import com.example.cookbook.domain.model.Recipe
+import com.example.cookbook.domain.repository.MealPlanRepository
 import com.example.cookbook.domain.repository.RecipeRepository
 import com.example.cookbook.domain.repository.ShoppingListRepository
 import com.example.cookbook.ui.common.cookbookContainer
@@ -30,7 +32,8 @@ data class RecipeDetailUiState(
 class RecipeDetailViewModel(
     private val recipeId: String,
     private val recipeRepository: RecipeRepository,
-    private val shoppingListRepository: ShoppingListRepository
+    private val shoppingListRepository: ShoppingListRepository,
+    private val mealPlanRepository: MealPlanRepository? = null
 ) : ViewModel() {
 
     private var historyRecorded = false
@@ -98,6 +101,23 @@ class RecipeDetailViewModel(
         }
     }
 
+    fun assignToMealPlan(dateIso: String, mealType: MealType) {
+        val current = uiState.value.recipe ?: return
+        val repo = mealPlanRepository ?: return
+        viewModelScope.launch {
+            try {
+                repo.assignMeal(dateIso, mealType, current)
+                transientState.update {
+                    it.copy(snackbarMessage = "Dodano do planu: $dateIso (${mealType.displayName})")
+                }
+            } catch (e: Exception) {
+                transientState.update {
+                    it.copy(errorMessage = e.localizedMessage ?: "Nie udało się dodać do planu posiłków")
+                }
+            }
+        }
+    }
+
     fun deleteRecipe() {
         val current = uiState.value.recipe ?: return
         viewModelScope.launch {
@@ -123,7 +143,8 @@ class RecipeDetailViewModel(
                 RecipeDetailViewModel(
                     recipeId = recipeId,
                     recipeRepository = container.recipeRepository,
-                    shoppingListRepository = container.shoppingListRepository
+                    shoppingListRepository = container.shoppingListRepository,
+                    mealPlanRepository = container.mealPlanRepository
                 )
             }
         }
