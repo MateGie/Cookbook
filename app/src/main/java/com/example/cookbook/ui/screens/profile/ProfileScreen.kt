@@ -89,8 +89,7 @@ fun ProfileScreen(
         onRecipeClick = onRecipeClick,
         onClearHistory = viewModel::clearHistory,
         onLogoutClick = {
-            viewModel.signOut()
-            onLoggedOut()
+            viewModel.signOut(onComplete = onLoggedOut)
         },
         onMessageShown = viewModel::clearMessage,
         modifier = modifier
